@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini-Twitter en direct</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* VOICE: un mur en direct projeté en amphi, vif et lisible de loin
+   IDEA: le tableau des départs d'une gare : chaque requête arrive et s'affiche aussitôt
+   PICTURE: le fil de tweets lui-même, grand, avec l'animation d'arrivée
+   COLOUR and TYPE: nuit bleu profond, bleu ciel, rose signal ; Manrope + mono pour les requêtes
+   LAYOUT: bandeau compteurs en haut, fil au centre, classement et journal des requêtes à droite */
+:root{color-scheme:light dark;--bg:light-dark(#f3f6fb,#0a1628);--panel:light-dark(#ffffff,#12223a);--line:light-dark(#dbe3ef,#20344f);--ink:light-dark(#0b1726,#eef4ff);--mute:light-dark(#5a6b82,#8fa3bf);--sky:#1d9bf0;--pink:#ff4f8b;--ok:#22c55e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+header{background:#0a1628;color:#eef4ff;padding:18px max(4vw,16px)}
+.top{max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:clamp(28px,4vw,44px);line-height:1.05;font-weight:800;letter-spacing:-.02em}
+h1 span{color:var(--sky)}
+.live{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:14px;color:#8fa3bf}
+.dot{width:12px;height:12px;border-radius:50%;background:#64748b}
+.live.on .dot{background:var(--pink);box-shadow:0 0 0 0 rgba(255,79,139,.7);animation:pulse 1.6s infinite}
+.live.on{color:#fff}
+@keyframes pulse{70%{box-shadow:0 0 0 12px rgba(255,79,139,0)}100%{box-shadow:0 0 0 0 rgba(255,79,139,0)}}
+.stats{display:flex;gap:28px;flex-wrap:wrap}
+.stat b{display:block;font-size:clamp(28px,3.5vw,40px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+.stat small{color:#8fa3bf;font-size:13px}
+.stat.hot b{color:var(--pink)}
+main{max-width:1240px;margin:0 auto;padding:24px max(4vw,16px) 48px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.feed{display:flex;flex-direction:column;gap:12px}
+.tw{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:grid;grid-template-columns:48px minmax(0,1fr);gap:14px;transition:opacity .4s,transform .4s}
+.av{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:20px;color:#fff}
+.meta{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.meta b{color:var(--ink);font-size:16px}
+.txt{margin:4px 0 0;font-size:clamp(17px,1.6vw,20px);overflow-wrap:anywhere;white-space:pre-wrap}
+.tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:light-dark(#e8f3fe,#173252);color:var(--sky)}
+.tw.new{animation:arrive .7s cubic-bezier(.2,.9,.3,1.2)}
+.tw.new,.tw.flash{border-color:var(--sky);box-shadow:0 0 0 3px rgba(29,155,240,.25)}
+.tw.gone{opacity:0;transform:translateX(40px)}
+@keyframes arrive{from{opacity:0;transform:translateY(-24px) scale(.96)}to{opacity:1;transform:none}}
+aside{display:flex;flex-direction:column;gap:20px;position:sticky;top:16px}
+@media(max-width:900px){aside{position:static}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.box h2{margin:0 0 12px;font-size:17px;font-weight:800}
+.rank{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.rank li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:15px}
+.rank .bar{grid-column:2/4;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.rank .bar i{display:block;height:100%;background:var(--sky);transition:width .5s}
+.rank em{font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums}
+.log{list-style:none;margin:0;padding:0;font:13px/1.4 "JetBrains Mono",ui-monospace,monospace;display:flex;flex-direction:column;gap:8px;max-height:280px;overflow:auto}
+.log li{display:flex;gap:8px;align-items:baseline}
+.m{font-weight:700;padding:1px 6px;border-radius:6px;color:#fff;flex:none}
+.m.POST{background:var(--ok)}.m.PATCH{background:#f59e0b}.m.DELETE{background:var(--pink)}.m.GET{background:var(--sky)}
+.log span{overflow-wrap:anywhere}
+.log time{color:var(--mute);flex:none;margin-left:auto}
+.empty{color:var(--mute);text-align:center;padding:48px 16px;border:2px dashed var(--line);border-radius:16px}
+.api{font:13px/1.5 "JetBrains Mono",ui-monospace,monospace;color:var(--mute);overflow-wrap:anywhere}
+details summary{cursor:pointer;font-weight:800;min-height:28px}
+form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+input,textarea,button{font:inherit;font-size:16px;border-radius:10px}
+input,textarea{padding:10px 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+textarea{resize:vertical;min-height:80px}
+button{min-height:44px;border:0;background:var(--sky);color:#fff;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--mute);border:1px solid var(--line)}
+:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.msg{font-size:14px;color:var(--mute);min-height:20px}
+.msg.err{color:var(--pink)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div>
+      <h1>Mini<span>-</span>Twitter</h1>
+      <div class="live" id="live"><span class="dot"></span><span id="liveTxt">Connexion…</span></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="sTotal">0</b><small>tweets</small></div>
+      <div class="stat"><b id="sAuthors">0</b><small>auteurs</small></div>
+      <div class="stat hot"><b id="sMin">0</b><small>dernière minute</small></div>
+      <div class="stat"><b id="sOnline">1</b><small>connectés</small></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="feed" id="feed"><div class="empty">Chargement des tweets…</div></div>
+  </section>
+  <aside>
+    <div class="box">
+      <h2>Classement des tweeteurs</h2>
+      <ol class="rank" id="rank"></ol>
+    </div>
+    <div class="box">
+      <h2>Requêtes reçues en direct</h2>
+      <ul class="log" id="log"><li><span>En attente de la première requête…</span></li></ul>
+    </div>
+    <div class="box">
+      <h2>L'API de ce site</h2>
+      <p class="api">GET / POST / PATCH / DELETE<br>https://gnptfcmazwxlnxayoard.supabase.co/rest/v1/tweets</p>
+    </div>
+    <div class="box">
+      <details id="composeBox">
+        <summary>Tweeter depuis cette page</summary>
+        <form id="loginForm">
+          <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+          <input id="pwd" type="password" placeholder="Mot de passe" autocomplete="current-password" required>
+          <button type="submit">Se connecter</button>
+        </form>
+        <form id="tweetForm" hidden>
+          <textarea id="content" maxlength="280" placeholder="Quoi de neuf ?" required></textarea>
+          <button type="submit">Tweeter</button>
+          <button type="button" class="ghost" id="logout">Se déconnecter</button>
+        </form>
+        <p class="msg" id="msg"></p>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+{
+const URL_ = 'https://gnptfcmazwxlnxayoard.supabase.co';
+const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImducHRmY21hend4bG54YXlvYXJkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMjc4NTgsImV4cCI6MjExMTcwMzg1OH0.WSDHiSt2BtmM9k2RVSIHSa5mHIYmQFNEcLZkZUsgSho';
+const sb = supabase.createClient(URL_, KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tweets = new Map();
+const COLORS = ['#1d9bf0','#ff4f8b','#22c55e','#f59e0b','#8b5cf6','#06b6d4','#ef4444','#14b8a6'];
+const colorOf = n => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+const ago = d => { const s = Math.max(0, (Date.now() - new Date(d)) / 1000);
+  if (s < 10) return "à l'instant"; if (s < 60) return 'il y a ' + Math.floor(s) + ' s';
+  if (s < 3600) return 'il y a ' + Math.floor(s / 60) + ' min'; if (s < 86400) return 'il y a ' + Math.floor(s / 3600) + ' h';
+  return new Date(d).toLocaleDateString('fr-FR', {day:'numeric', month:'short'}); };
+
+function card(t, cls) {
+  const a = t.author || 'anonyme';
+  return `<article class="tw ${cls || ''}" id="t${t.id}">
+    <div class="av" style="background:${colorOf(a)}">${esc(a.charAt(0).toUpperCase())}</div>
+    <div><div class="meta"><b>@${esc(a)}</b><time data-d="${esc(t.created_at)}">${ago(t.created_at)}</time>
+    <span>#${esc(t.id)}</span>${t._edited ? '<span class="tag">modifié</span>' : ''}</div>
+    <p class="txt">${esc(t.content)}</p></div></article>`;
+}
+function renderAll() {
+  const list = [...tweets.values()].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  $('feed').innerHTML = list.length ? list.map(t => card(t)).join('') : '<div class="empty">Aucun tweet pour l\'instant. Soyez le premier !</div>';
+  stats();
+}
+function stats() {
+  const list = [...tweets.values()];
+  const by = {};
+  list.forEach(t => { const a = t.author || 'anonyme'; by[a] = (by[a] || 0) + 1; });
+  $('sTotal').textContent = list.length;
+  $('sAuthors').textContent = Object.keys(by).length;
+  $('sMin').textContent = list.filter(t => Date.now() - new Date(t.created_at) < 60000).length;
+  const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const max = top[0]?.[1] || 1;
+  $('rank').innerHTML = top.map(([a, n], i) => `<li><strong>${i + 1}</strong><span>@${esc(a)}</span><em>${n}</em>
+    <div class="bar"><i style="width:${(n / max) * 100}%;background:${colorOf(a)}"></i></div></li>`).join('');
+}
+function log(method, text) {
+  const ul = $('log');
+  if (ul.dataset.started !== '1') { ul.innerHTML = ''; ul.dataset.started = '1'; }
+  const li = document.createElement('li');
+  li.innerHTML = `<b class="m ${method}">${method}</b><span>${esc(text)}</span><time>${new Date().toLocaleTimeString('fr-FR')}</time>`;
+  ul.prepend(li);
+  while (ul.children.length > 30) ul.lastChild.remove();
+}
+
+async function load() {
+  const { data, error } = await sb.from('tweets').select('*').order('created_at', { ascending: false }).limit(200);
+  if (error) { $('feed').innerHTML = `<div class="empty">Erreur : ${esc(error.message)}</div>`; return; }
+  tweets.clear(); data.forEach(t => tweets.set(t.id, t)); renderAll();
+}
+
+function onChange(p) {
+  if (p.eventType === 'INSERT') {
+    const t = p.new; tweets.set(t.id, t);
+    const feed = $('feed'); if (feed.querySelector('.empty')) feed.innerHTML = '';
+    feed.insertAdjacentHTML('afterbegin', card(t, 'new'));
+    setTimeout(() => $('t' + t.id)?.classList.remove('new'), 2500);
+    log('POST', `@${t.author} a publié le tweet #${t.id}`);
+  } else if (p.eventType === 'UPDATE') {
+    const t = { ...p.new, _edited: true }; tweets.set(t.id, t);
+    const el = $('t' + t.id); if (el) { el.outerHTML = card(t, 'flash'); setTimeout(() => $('t' + t.id)?.classList.remove('flash'), 2500); }
+    log('PATCH', `@${t.author} a modifié le tweet #${t.id}`);
+  } else if (p.eventType === 'DELETE') {
+    const id = p.old.id; const old = tweets.get(id); tweets.delete(id);
+    const el = $('t' + id); if (el) { el.classList.add('gone'); setTimeout(() => { el.remove(); if (!tweets.size) renderAll(); }, 400); }
+    log('DELETE', `${old ? '@' + old.author + ' a supprimé' : 'Suppression du'} tweet #${id}`);
+  }
+  stats();
+}
+
+const me = 'v' + Math.random().toString(36).slice(2);
+const ch = sb.channel('mur', { config: { presence: { key: me } } })
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'tweets' }, onChange)
+  .on('presence', { event: 'sync' }, () => { $('sOnline').textContent = Object.keys(ch.presenceState()).length; })
+  .subscribe(async status => {
+    const on = status === 'SUBSCRIBED';
+    $('live').classList.toggle('on', on);
+    $('liveTxt').textContent = on ? 'En direct' : (status === 'CLOSED' || status === 'CHANNEL_ERROR' ? 'Reconnexion…' : 'Connexion…');
+    if (on) { await ch.track({ at: Date.now() }); load(); }
+  });
+
+setInterval(() => { document.querySelectorAll('time[data-d]').forEach(e => e.textContent = ago(e.dataset.d)); stats(); }, 10000);
+
+/* Connexion et publication depuis la page */
+const msg = (t, err) => { $('msg').textContent = t; $('msg').classList.toggle('err', !!err); };
+const showLogged = s => { $('loginForm').hidden = !!s; $('tweetForm').hidden = !s; if (s) msg('Connecté : ' + s.user.email); };
+sb.auth.getSession().then(({ data }) => showLogged(data.session));
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault(); msg('Connexion…');
+  const { data, error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pwd').value });
+  if (error) return msg('Erreur : ' + error.message, true);
+  $('pwd').value = ''; showLogged(data.session);
+});
+$('tweetForm').addEventListener('submit', async e => {
+  e.preventDefault(); const content = $('content').value.trim(); if (!content) return;
+  const { error } = await sb.from('tweets').insert({ content });
+  if (error) return msg('Erreur : ' + error.message, true);
+  $('content').value = ''; msg('Tweet publié !');
+});
+$('logout').addEventListener('click', async () => { await sb.auth.signOut(); showLogged(null); msg('Déconnecté.'); });
+}
+</script>
+</body>
+</html>
